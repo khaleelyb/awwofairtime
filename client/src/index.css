@@ -1,0 +1,40 @@
+:root {
+  font-family: "Segoe UI", Roboto, Arial, sans-serif;
+  color: #1d2b20;
+  background: #f7f8f4;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  --green: #237a3e;
+  --ink: #1d2b20;
+  --muted: #737e74;
+  --line: #e8ebe5;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  margin: 0;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible {
+  outline: 3px solid rgba(35, 122, 62, 0.32);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: #d3ebd8;
+  color: #1d2b20;
+}

@@ -1,0 +1,171 @@
+import { createAdminClient } from "./_lib/supabase";
+import { getServerConfig } from "./_lib/config";
+import type { ApiRequest, ApiResponse } from "./_lib/http";
+import {
+  generateVtpassRequestId,
+  hasValidPaystackSignature,
+  isPaymentVerifiedForOrder,
+} from "./_lib/paystack";
+
+type PaystackEvent = {
+  event?: string;
+  data?: {
+    reference?: string;
+  };
+};
+
+type PaystackTransaction = {
+  status?: string;
+  reference?: string;
+  amount?: number;
+  currency?: string;
+};
+
+type VtpassResult = {
+  code?: string;
+  content?: {
+    transactions?: {
+      status?: string;
+    };
+  };
+};
+
+async function readRawBody(req: ApiRequest): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of req) {
+    const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += data.length;
+    if (total > 65536) {
+      throw new Error("Webhook payload is too large.");
+    }
+    chunks.push(data);
+  }
+  return Buffer.concat(chunks);
+}
+
+async function verifyPaystackTransaction(secretKey: string, reference: string): Promise<PaystackTransaction> {
+  const response = await fetch(
+    `https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`,
+    {
+      headers: { Authorization: `Bearer ${secretKey}` },
+      signal: AbortSignal.timeout(15000),
+    },
+  );
+  const result = await response.json().catch(() => null);
+  if (!response.ok || result?.status !== true || !result.data) {
+    throw new Error("Paystack verification failed.");
+  }
+  return result.data as PaystackTransaction;
+}
+
+export default async function handler(req: ApiRequest, res: ApiResponse) {
+  if (req.method !== "POST") {
+    res.setHeader("Allow", "POST");
+    return res.status(405).json({ error: "Method not allowed." });
+  }
+
+  const config = getServerConfig();
+  let rawBody: Buffer;
+  try {
+    rawBody = await readRawBody(req);
+  } catch {
+    return res.status(413).json({ error: "Webhook payload is too large." });
+  }
+
+  const signatureHeader = req.headers["x-paystack-signature"];
+  const signature = Array.isArray(signatureHeader) ? signatureHeader[0] : signatureHeader;
+  if (!hasValidPaystackSignature(rawBody, signature, config.paystackSecretKey)) {
+    return res.status(401).json({ error: "Invalid webhook signature." });
+  }
+
+  let event: PaystackEvent;
+  try {
+    event = JSON.parse(rawBody.toString("utf8")) as PaystackEvent;
+  } catch {
+    return res.status(400).json({ error: "Invalid webhook payload." });
+  }
+
+  if (event.event !== "charge.success") {
+    return res.status(200).json({ result: "ignored" });
+  }
+  const reference = event.data?.reference;
+  if (!reference || !/^air_[a-f\d]{32}$/i.test(reference)) {
+    return res.status(400).json({ error: "Invalid payment reference." });
+  }
+
+  const supabase = createAdminClient(config);
+  const { data: order, error: orderError } = await supabase
+    .from("airtime_orders")
+    .select("reference, network, phone, amount_ngn, status")
+    .eq("reference", reference)
+    .maybeSingle();
+
+  if (orderError) {
+    console.error("Webhook order lookup failed:", orderError.code);
+    return res.status(500).json({ error: "Could not load the order." });
+  }
+  if (!order) {
+    return res.status(404).json({ error: "Order not found." });
+  }
+  if (order.status !== "pending_payment") {
+    return res.status(200).json({ result: "already_processed" });
+  }
+
+  const payment = await verifyPaystackTransaction(config.paystackSecretKey, reference);
+  if (!isPaymentVerifiedForOrder(payment, reference, order.amount_ngn)) {
+    return res.status(400).json({ error: "Payment verification did not match the order." });
+  }
+
+  const vtpassRequestId = generateVtpassRequestId();
+  const { data: claimed, error: claimError } = await supabase.rpc("claim_airtime_vend", {
+    p_reference: reference,
+    p_request_id: vtpassRequestId,
+  });
+  if (claimError) {
+    console.error("Order claim failed:", claimError.code);
+    return res.status(500).json({ error: "Could not claim the order for delivery." });
+  }
+  if (!claimed) {
+    return res.status(200).json({ result: "already_processed" });
+  }
+
+  const vtpassResponse = await fetch(`${config.vtpassBaseUrl}pay`, {
+    method: "POST",
+    headers: {
+      "api-key": config.vtpassApiKey,
+      "secret-key": config.vtpassSecretKey,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      request_id: vtpassRequestId,
+      serviceID: order.network,
+      phone: order.phone,
+      amount: order.amount_ngn,
+    }),
+    signal: AbortSignal.timeout(20000),
+  });
+  const vtpass = (await vtpassResponse.json().catch(() => null)) as VtpassResult | null;
+  const fulfilled =
+    vtpassResponse.ok &&
+    vtpass?.code === "000" &&
+    vtpass.content?.transactions?.status === "delivered";
+  const { error: finishError } = await supabase
+    .from("airtime_orders")
+    .update({ status: fulfilled ? "fulfilled" : "vend_failed" })
+    .eq("reference", reference)
+    .eq("status", "vend_claimed");
+
+  if (finishError) {
+    console.error("Order completion update failed:", finishError.code);
+    return res.status(500).json({ error: "Could not save the delivery status." });
+  }
+
+  return res.status(200).json({ result: fulfilled ? "fulfilled" : "vend_failed" });
+}
+
+export const config = {
+  api: {
+    bodyParser: false,
+  },
+};

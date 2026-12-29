@@ -1,0 +1,15 @@
+.env*
+!.env.example
+node_modules/
+client/node_modules/
+client/dist/
+dist/
+.vercel/
+coverage/
+*.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
+airtime_orders.sqlite3
+__pycache__/
+*.py[cod]
+.venv/
