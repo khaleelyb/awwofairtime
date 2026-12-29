@@ -1,7 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
 import {
   airtimeOrderSchema,
-  networks,
+  categories,
+  categoryOf,
+  services,
+  type Category,
   type AirtimeOrderInput,
 } from "../../shared/airtime";
 import "./App.css";
@@ -15,7 +18,8 @@ type OrderStatus =
 
 type OrderStatusResponse = {
   status: OrderStatus;
-  network: keyof typeof networks;
+  network: string;
+  token?: string | null;
   amount_ngn: number;
 };
 
@@ -63,7 +67,7 @@ function OrderResult({ reference }: { reference: string }) {
         }
         setMessage(
           result.status === "fulfilled"
-            ? "Payment confirmed and airtime delivered."
+            ? "Payment confirmed and your order is delivered."
             : result.status === "vend_failed"
               ? "Payment was confirmed, but delivery needs support. Please contact us with your reference."
               : "This order could not be started. Please contact support.",
@@ -92,7 +96,7 @@ function OrderResult({ reference }: { reference: string }) {
       <p className="eyebrow">ORDER UPDATE</p>
       <h1>
         {order
-          ? `${networks[order.network]} airtime · ${formatNaira(order.amount_ngn)}`
+          ? `${services[order.network]} · ${formatNaira(order.amount_ngn)}`
           : "Checking your order"}
       </h1>
       <p className="result-message">{message}</p>
@@ -100,6 +104,12 @@ function OrderResult({ reference }: { reference: string }) {
         <span>Payment reference</span>
         <code>{reference}</code>
       </div>
+      {order?.token && (
+        <div className="reference-box">
+          <span>Token</span>
+          <code>{order.token}</code>
+        </div>
+      )}
       <a className="text-link" href="/">
         Start another order
       </a>
@@ -116,6 +126,36 @@ function App() {
   });
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [plans, setPlans] = useState<{ code: string; name: string; amount: number }[]>([]);
+  const [customer, setCustomer] = useState("");
+  const category = categoryOf(form.network) as Category;
+  const usesPlans = category === "data" || category === "tv";
+
+  useEffect(() => {
+    setPlans([]);
+    if (!usesPlans) return;
+    let stale = false;
+    fetch(`/api/catalog?service=${form.network}`)
+      .then((r) => r.json())
+      .then((r) => { if (!stale) r.plans ? setPlans(r.plans) : setError("Could not load plans."); })
+      .catch(() => { if (!stale) setError("Could not load plans."); });
+    return () => { stale = true; };
+  }, [form.network, usesPlans]);
+
+  const choose = (network: string) => {
+    const next = categoryOf(network);
+    setError("");
+    setCustomer("");
+    setForm((f) => ({ ...f, network, account: undefined, variation: undefined, amountNgn: next === "airtime" ? 500 : next === "electricity" ? 1000 : 0 }));
+  };
+
+  const checkName = async () => {
+    setCustomer("Checking…");
+    const query = new URLSearchParams({ service: form.network, account: form.account ?? "", type: form.variation ?? "" });
+    const result = await fetch(`/api/catalog?${query}`).then((r) => r.json()).catch(() => ({}));
+    setCustomer(result.name ?? "Number not found. Check it and try again.");
+  };
+
   const reference = new URLSearchParams(window.location.search).get("reference");
 
   if (reference) {
@@ -177,10 +217,10 @@ function App() {
       <Header />
       <main className="main-content">
         <section className="intro">
-          <p className="eyebrow">AIRTIME, MADE SIMPLE</p>
-          <h1>Top up in a few taps.</h1>
+          <p className="eyebrow">BILLS, MADE SIMPLE</p>
+          <h1>Airtime, data, TV and light.</h1>
           <p className="intro-copy">
-            Choose a network, enter the number and amount, then pay securely at
+            Choose a service, enter the details, then pay securely at
             checkout.
           </p>
         </section>
@@ -189,31 +229,59 @@ function App() {
           <div className="form-heading">
             <div>
               <span className="step-number">01</span>
-              <h2>Choose network</h2>
+              <h2>Choose service</h2>
             </div>
             <span className="secure-label">
               <LockIcon /> Secure checkout
             </span>
           </div>
 
-          <div className="network-grid" role="group" aria-label="Choose a network">
-            {(Object.entries(networks) as [keyof typeof networks, string][]).map(
-              ([key, label]) => (
-                <button
-                  className={`network-option ${form.network === key ? "selected" : ""}`}
-                  key={key}
-                  type="button"
-                  aria-pressed={form.network === key}
-                  onClick={() => updateForm("network", key)}
-                >
-                  <span className={`network-symbol network-${key}`}>
-                    {label === "9mobile" ? "9" : label.slice(0, 1)}
-                  </span>
-                  <span>{label}</span>
-                </button>
-              ),
-            )}
+          <div className="amount-presets" role="group" aria-label="Choose a service">
+            {(Object.keys(categories) as Category[]).map((c) => (
+              <button key={c} type="button" aria-pressed={category === c}
+                className={`amount-chip ${category === c ? "active" : ""}`}
+                onClick={() => choose(Object.keys(categories[c])[0])}>
+                {{ airtime: "Airtime", data: "Data", tv: "Cable TV", electricity: "Electricity" }[c]}
+              </button>
+            ))}
           </div>
+          <div className="input-wrap">
+            <select aria-label="Provider" value={form.network} onChange={(e) => choose(e.target.value)}>
+              {Object.entries(categories[category]).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+            </select>
+          </div>
+          {category === "electricity" && (
+            <div className="input-wrap">
+              <select aria-label="Meter type" value={form.variation ?? ""} onChange={(e) => { setCustomer(""); updateForm("variation", e.target.value); }}>
+                <option value="">Meter type</option>
+                <option value="prepaid">Prepaid</option>
+                <option value="postpaid">Postpaid</option>
+              </select>
+            </div>
+          )}
+          {usesPlans && (
+            <div className="input-wrap">
+              <select aria-label="Plan" value={form.variation ?? ""} onChange={(e) => {
+                const plan = plans.find((p) => p.code === e.target.value);
+                setForm((f) => ({ ...f, variation: plan?.code, amountNgn: plan?.amount ?? 0 }));
+              }}>
+                <option value="">{plans.length ? "Choose a plan" : "Loading plans…"}</option>
+                {plans.map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}
+              </select>
+            </div>
+          )}
+          {(category === "tv" || category === "electricity") && (
+            <>
+              <div className="input-wrap">
+                <input aria-label="Smartcard or meter number" inputMode="numeric" maxLength={13}
+                  placeholder={category === "tv" ? "Smartcard / IUC number" : "Meter number"}
+                  value={form.account ?? ""}
+                  onChange={(e) => { setCustomer(""); updateForm("account", e.target.value.replace(/\D/g, "")); }} />
+                <button type="button" className="amount-chip" onClick={checkName}>Check name</button>
+              </div>
+              <p className="field-hint" aria-live="polite">{customer}</p>
+            </>
+          )}
 
           <label className="field-label" htmlFor="phone">
             Phone number
@@ -233,8 +301,9 @@ function App() {
               value={form.phone}
             />
           </div>
-          <p className="field-hint">Enter the 11-digit number that will receive airtime.</p>
+          <p className="field-hint">Enter the 11-digit phone number for this order.</p>
 
+          {!usesPlans && (<>
           <label className="field-label amount-label" htmlFor="amount">
             Amount
           </label>
@@ -255,7 +324,7 @@ function App() {
             <input
               id="amount"
               inputMode="numeric"
-              max={50000}
+              max={category === "airtime" ? 50000 : 200000}
               min={50}
               onChange={(event) =>
                 updateForm("amountNgn", Number(event.target.value))
@@ -265,8 +334,9 @@ function App() {
               type="number"
               value={form.amountNgn}
             />
-            <span className="amount-range">₦50 – ₦50,000</span>
+            <span className="amount-range">{category === "airtime" ? "₦50 – ₦50,000" : "From ₦500"}</span>
           </div>
+          </>)}
 
           <label className="field-label email-label" htmlFor="email">
             Email for your Paystack receipt
@@ -299,13 +369,13 @@ function App() {
             {!submitting && <ArrowIcon />}
           </button>
           <p className="payment-note">
-            Your airtime is sent only after payment is verified.
+            Your order is sent only after payment is verified.
           </p>
         </form>
 
         <section className="trust-row" aria-label="Payment details">
           <span>
-            <CheckIcon /> No airtime sent before payment
+            <CheckIcon /> Nothing is sent before payment
           </span>
           <span>
             <CheckIcon /> Secure Paystack checkout
