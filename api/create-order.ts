@@ -1,7 +1,8 @@
 import { createAdminClient } from "./_lib/supabase.js";
 import { getServerConfig } from "./_lib/config.js";
 import type { ApiRequest, ApiResponse } from "./_lib/http.js";
-import { airtimeOrderSchema } from "../shared/airtime.js";
+import { getPlans, verifyCustomer } from "./_lib/vtpass.js";
+import { airtimeOrderSchema, categoryOf } from "../shared/airtime.js";
 import { randomUUID } from "node:crypto";
 
 type PaystackInitializeResponse = {
@@ -28,12 +29,26 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   const reference = `air_${randomUUID().replaceAll("-", "")}`;
   const order = parsed.data;
 
+  // Plan prices come from VTpass, never from the browser.
+  const category = categoryOf(order.network);
+  if (category === "data" || category === "tv") {
+    const plan = (await getPlans(config, order.network)).find((p) => p.code === order.variation);
+    if (!plan) return res.status(400).json({ error: "That plan is no longer available." });
+    order.amountNgn = plan.amount;
+  }
+  if (category === "tv" || category === "electricity") {
+    const name = await verifyCustomer(config, order.network, order.account!, order.variation);
+    if (!name) return res.status(400).json({ error: "Smartcard or meter number not found." });
+  }
+
   const { error: insertError } = await supabase.from("airtime_orders").insert({
     reference,
     network: order.network,
     phone: order.phone,
     amount_ngn: order.amountNgn,
     email: order.email,
+    billers_code: order.account ?? null,
+    variation_code: order.variation ?? null,
     status: "pending_payment",
   });
   if (insertError) {
