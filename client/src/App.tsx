@@ -26,6 +26,11 @@ type OrderStatusResponse = {
 const presets = [100, 200, 500, 1000, 2000];
 const currentYear = new Date().getFullYear();
 
+// Storage can be unavailable (private mode), so failures are ignored.
+function saved(key: string) {
+  try { return localStorage.getItem(key) ?? ""; } catch { return ""; }
+}
+
 function formatNaira(amount: number) {
   return new Intl.NumberFormat("en-NG", {
     style: "currency",
@@ -120,9 +125,9 @@ function OrderResult({ reference }: { reference: string }) {
 function App() {
   const [form, setForm] = useState<AirtimeOrderInput>({
     network: "mtn",
-    phone: "",
+    phone: saved("phone"),
     amountNgn: 500,
-    email: "",
+    email: saved("email"),
   });
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -188,6 +193,10 @@ function App() {
     }
 
     setSubmitting(true);
+    try {
+      localStorage.setItem("email", parsed.data.email);
+      localStorage.setItem("phone", parsed.data.phone);
+    } catch { /* not remembered this time */ }
     try {
       const response = await fetch("/api/create-order", {
         method: "POST",
