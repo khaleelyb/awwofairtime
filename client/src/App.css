@@ -560,3 +560,7 @@
     font-size: 9px;
   }
 }
+
+.order-card select { width: 100%; border: 0; background: transparent; color: inherit; font: inherit; min-height: 44px; }
+.order-card .input-wrap { margin-top: 10px; }
+.order-card option { color: #111; }
