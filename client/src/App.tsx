@@ -31,6 +31,12 @@ function saved(key: string) {
   try { return localStorage.getItem(key) ?? ""; } catch { return ""; }
 }
 
+// Bank verification can fail inside Telegram, so pay in the phone's browser there.
+const telegram = () => {
+  const app = (window as unknown as { Telegram?: { WebApp?: { initData?: string; openLink(url: string): void } } }).Telegram?.WebApp;
+  return app?.initData ? app : undefined;
+};
+
 function formatNaira(amount: number) {
   return new Intl.NumberFormat("en-NG", {
     style: "currency",
@@ -66,7 +72,7 @@ function OrderResult({ reference }: { reference: string }) {
               ? "Payment confirmed. Airtime delivery is processing…"
               : "Waiting for Paystack to confirm your payment…",
           );
-          if (attempts < 40) timer = setTimeout(checkStatus, 3000);
+          if (attempts < 200) timer = setTimeout(checkStatus, 3000);
           else setMessage("Still waiting for confirmation. Refresh this page in a moment.");
           return;
         }
@@ -114,6 +120,11 @@ function OrderResult({ reference }: { reference: string }) {
           <span>Token</span>
           <code>{order.token}</code>
         </div>
+      )}
+      {order?.status === "pending_payment" && telegram() && sessionStorage.getItem("checkout") && (
+        <button type="button" className="submit-button" onClick={() => telegram()?.openLink(sessionStorage.getItem("checkout")!)}>
+          Open payment page
+        </button>
       )}
       <a className="text-link" href="/">
         Start another order
@@ -209,12 +220,23 @@ function App() {
       });
       const result = (await response.json()) as {
         authorizationUrl?: string;
+        reference?: string;
         error?: string;
       };
       if (!response.ok || !result.authorizationUrl) {
         throw new Error(result.error ?? "Could not start checkout.");
       }
-      window.location.assign(result.authorizationUrl);
+      const tg = telegram();
+      const url = result.authorizationUrl;
+      if (!tg) {
+        window.location.assign(url);
+        return;
+      }
+      // Show the order status here while the customer pays in the browser.
+      try { sessionStorage.setItem("checkout", url); } catch { /* no reopen button */ }
+      tg.openLink(url);
+      window.history.pushState(null, "", `/?reference=${result.reference}`);
+      setSubmitting(false);
     } catch (submitError) {
       setError(
         submitError instanceof Error
