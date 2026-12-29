@@ -15,6 +15,7 @@ describe("server environment configuration", () => {
   const baseEnvironment = {
     TELEGRAM_BOT_TOKEN: "unused",
     VTPASS_API_KEY: "test-vtpass-key",
+    VTPASS_PUBLIC_KEY: "test-vtpass-public",
     VTPASS_SECRET_KEY: "test-vtpass-secret",
     SUPABASE_URL: "https://example.supabase.co",
     SUPABASE_SERVICE_ROLE_KEY: "test-service-role-key",
