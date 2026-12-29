@@ -41,6 +41,7 @@ export function getServerConfig() {
     vtpassApiKey: required("VTPASS_API_KEY"),
     vtpassSecretKey: required("VTPASS_SECRET_KEY"),
     vtpassBaseUrl: vtpassBaseUrls[environment],
+    vtpassPublicKey: required("VTPASS_PUBLIC_KEY"),
     supabaseUrl,
     supabaseServiceRoleKey: required("SUPABASE_SERVICE_ROLE_KEY"),
     appBaseUrl,
