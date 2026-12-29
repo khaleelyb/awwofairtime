@@ -124,9 +124,9 @@ function OrderResult({ reference }: { reference: string }) {
 
 function App() {
   const [form, setForm] = useState<AirtimeOrderInput>({
-    network: "mtn",
+    network: categoryOf(saved("network")) === "airtime" ? saved("network") : "mtn",
     phone: saved("phone"),
-    amountNgn: 500,
+    amountNgn: Number(saved("amount")) || 500,
     email: saved("email"),
   });
   const [error, setError] = useState("");
@@ -196,6 +196,10 @@ function App() {
     try {
       localStorage.setItem("email", parsed.data.email);
       localStorage.setItem("phone", parsed.data.phone);
+      if (category === "airtime") {
+        localStorage.setItem("network", parsed.data.network);
+        localStorage.setItem("amount", String(parsed.data.amountNgn));
+      }
     } catch { /* not remembered this time */ }
     try {
       const response = await fetch("/api/create-order", {
