@@ -31,18 +31,21 @@ type VtpassResult = {
   };
 };
 
-async function readRawBody(req: ApiRequest): Promise<Buffer> {
-  const chunks: Buffer[] = [];
-  let total = 0;
-  for await (const chunk of req) {
-    const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    total += data.length;
-    if (total > 65536) {
-      throw new Error("Webhook payload is too large.");
-    }
-    chunks.push(data);
-  }
-  return Buffer.concat(chunks);
+// Vercel has already read the stream and only replays it to "data"/"end" listeners,
+// so "for await" would get an empty body here.
+export function readRawBody(req: ApiRequest): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    req.on("data", (chunk) => {
+      const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      total += data.length;
+      if (total > 65536) reject(new Error("Webhook payload is too large."));
+      else chunks.push(data);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", reject);
+  });
 }
 
 async function verifyPaystackTransaction(secretKey: string, reference: string): Promise<PaystackTransaction> {
@@ -77,6 +80,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   const signatureHeader = req.headers["x-paystack-signature"];
   const signature = Array.isArray(signatureHeader) ? signatureHeader[0] : signatureHeader;
   if (!hasValidPaystackSignature(rawBody, signature, config.paystackSecretKey)) {
+    console.error("Webhook signature rejected. Body bytes:", rawBody.length);
     return res.status(401).json({ error: "Invalid webhook signature." });
   }
 
