@@ -16,7 +16,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   const supabase = createAdminClient(getServerConfig());
   const { data: order, error } = await supabase
     .from("airtime_orders")
-    .select("status, network, amount_ngn, created_at")
+    .select("status, network, amount_ngn, token, created_at")
     .eq("reference", reference)
     .maybeSingle();
 
