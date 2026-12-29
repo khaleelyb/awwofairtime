@@ -23,6 +23,7 @@ type PaystackTransaction = {
 
 type VtpassResult = {
   code?: string;
+  purchased_code?: string;
   content?: {
     transactions?: {
       status?: string;
@@ -97,7 +98,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   const supabase = createAdminClient(config);
   const { data: order, error: orderError } = await supabase
     .from("airtime_orders")
-    .select("reference, network, phone, amount_ngn, status")
+    .select("reference, network, phone, amount_ngn, status, billers_code, variation_code")
     .eq("reference", reference)
     .maybeSingle();
 
@@ -142,6 +143,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       serviceID: order.network,
       phone: order.phone,
       amount: order.amount_ngn,
+      ...(order.variation_code && {
+        variation_code: order.variation_code,
+        billersCode: order.billers_code ?? order.phone,
+      }),
+      ...((order.network === "dstv" || order.network === "gotv") && { subscription_type: "change" }),
     }),
     signal: AbortSignal.timeout(20000),
   });
@@ -150,9 +156,13 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     vtpassResponse.ok &&
     vtpass?.code === "000" &&
     vtpass.content?.transactions?.status === "delivered";
+  const pending = vtpass?.code === "099" || vtpass?.content?.transactions?.status === "pending";
   const { error: finishError } = await supabase
     .from("airtime_orders")
-    .update({ status: fulfilled ? "fulfilled" : "vend_failed" })
+    .update({
+      status: fulfilled ? "fulfilled" : pending ? "vend_claimed" : "vend_failed",
+      token: vtpass?.purchased_code || null,
+    })
     .eq("reference", reference)
     .eq("status", "vend_claimed");
 
