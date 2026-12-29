@@ -1,7 +1,7 @@
-import { createAdminClient } from "./_lib/supabase";
-import { getServerConfig } from "./_lib/config";
-import type { ApiRequest, ApiResponse } from "./_lib/http";
-import { airtimeOrderSchema } from "../shared/airtime";
+import { createAdminClient } from "./_lib/supabase.js";
+import { getServerConfig } from "./_lib/config.js";
+import type { ApiRequest, ApiResponse } from "./_lib/http.js";
+import { airtimeOrderSchema } from "../shared/airtime.js";
 import { randomUUID } from "node:crypto";
 
 type PaystackInitializeResponse = {
