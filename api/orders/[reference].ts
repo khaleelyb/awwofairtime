@@ -1,6 +1,6 @@
-import { createAdminClient } from "../_lib/supabase";
-import { getServerConfig } from "../_lib/config";
-import type { ApiRequest, ApiResponse } from "../_lib/http";
+import { createAdminClient } from "../_lib/supabase.js";
+import { getServerConfig } from "../_lib/config.js";
+import type { ApiRequest, ApiResponse } from "../_lib/http.js";
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   if (req.method !== "GET") {
