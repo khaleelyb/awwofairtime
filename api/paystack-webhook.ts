@@ -1,11 +1,11 @@
-import { createAdminClient } from "./_lib/supabase";
-import { getServerConfig } from "./_lib/config";
-import type { ApiRequest, ApiResponse } from "./_lib/http";
+import { createAdminClient } from "./_lib/supabase.js";
+import { getServerConfig } from "./_lib/config.js";
+import type { ApiRequest, ApiResponse } from "./_lib/http.js";
 import {
   generateVtpassRequestId,
   hasValidPaystackSignature,
   isPaymentVerifiedForOrder,
-} from "./_lib/paystack";
+} from "./_lib/paystack.js";
 
 type PaystackEvent = {
   event?: string;
