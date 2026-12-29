@@ -1,5 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import type { getServerConfig } from "./config";
+import type { getServerConfig } from "./config.js";
 
 type ServerConfig = ReturnType<typeof getServerConfig>;
 
